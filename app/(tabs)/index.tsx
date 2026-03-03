@@ -1,5 +1,4 @@
-import { AdMobInterstitial } from 'expo-ads-admob';
-import { AdMobBanner } from 'expo-ads-admob';
+import { InterstitialAd, AdEventType, BannerAd, BannerAdSize } from 'react-native-google-mobile-ads';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, ImageBackground, StatusBar, Share, PanResponder, Animated, Linking, Platform, Vibration } from 'react-native';
@@ -8,6 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio } from 'expo-av';
 import { Accelerometer } from 'expo-sensors';
 import * as QuickActions from 'expo-quick-actions';
+import * as SplashScreen from 'expo-splash-screen';
 
 export default function HomeScreen() {
   console.log('HomeScreen rendered');
@@ -26,6 +26,7 @@ export default function HomeScreen() {
   const [sound, setSound] = useState<Audio.Sound | null>(null);
   const [gesturesEnabled, setGesturesEnabled] = useState(false);
   const [gestureSensitivity, setGestureSensitivity] = useState(50);
+  const [interstitialLoaded, setInterstitialLoaded] = useState(false);
 
   // Load vibration setting from storage
 useFocusEffect(
@@ -63,8 +64,9 @@ const loadSoundSettings = async () => {
 const checkAutoTurnOn = async () => {
   try {
     const savedTurnOnAuto = await AsyncStorage.getItem('turnOnAutomatically');
-    if (savedTurnOnAuto === 'true') {
+    if (savedTurnOnAuto === 'true' && permission?.granted) {
       setIsFlashlightOn(true);
+      isFlashlightOnRef.current = true; // If you're using the ref
     }
   } catch (error) {
     console.error('Error checking auto turn on:', error);
@@ -260,15 +262,37 @@ useEffect(() => {
   setIsMenuOpen(!isMenuOpen);
   };
 
-  // Load and show interstitial ad
+ // Create interstitial ad instance at the top level
+const interstitial = InterstitialAd.createForAdRequest('ca-app-pub-3202559738007149/4730303603', {
+  requestNonPersonalizedAdsOnly: false,
+});
+
+// Inside your component, add this useEffect to load the ad
+useEffect(() => {
+  const unsubscribe = interstitial.addAdEventListener(AdEventType.LOADED, () => {
+    console.log('Interstitial ad loaded');
+  });
+
+  // Start loading the ad immediately
+  interstitial.load();
+
+  return unsubscribe;
+}, []);
+
+// Update your showInterstitialAd function
 const showInterstitialAd = async () => {
   try {
-    await AdMobInterstitial.setAdUnitID('ca-app-pub-3202559738007149/4730303603');
-    await AdMobInterstitial.requestAdAsync({ servePersonalizedAds: true });
-    await AdMobInterstitial.showAdAsync();
+    if (interstitial.loaded) {
+      await interstitial.show();
+      // Reload ad for next time
+      interstitial.load();
+    } else {
+      console.log('Ad not ready yet, skipping');
+    }
   } catch (error) {
-    console.log('Interstitial ad error:', error);
-    // Continue to settings even if ad fails
+    console.log('Error showing ad:', error);
+  } finally {
+    // Always navigate to settings whether ad shows or not
     router.push('/settings');
   }
 };
@@ -342,6 +366,11 @@ useEffect(() => {
   return () => {
     subscription?.remove();
   };
+}, []);
+
+// Hide splash screen when app is ready
+useEffect(() => {
+  SplashScreen.hideAsync();
 }, []);
 
   return (
@@ -577,10 +606,12 @@ useEffect(() => {
 
       {/* Banner Ad at bottom */}
       <View style={styles.bannerAdContainer}>
-        <AdMobBanner
-          bannerSize="banner"
-          adUnitID="ca-app-pub-3202559738007149/5673696090"
-          onDidFailToReceiveAdWithError={(error) => console.log('Ad failed:', error)}
+        <BannerAd
+          unitId="ca-app-pub-3202559738007149/5673696090"
+          size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+          requestOptions={{
+            requestNonPersonalizedAdsOnly: false,
+          }}
         />
       </View>
     </ImageBackground>
